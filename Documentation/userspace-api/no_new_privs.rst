@@ -22,7 +22,8 @@ These are all ad-hoc fixes.  The ``no_new_privs`` bit (since Linux 3.5) is a
 new, generic mechanism to make it safe for a process to modify its
 execution environment in a manner that persists across execve.  Any task
 can set ``no_new_privs``.  Once the bit is set, it is inherited across fork,
-clone, and execve and cannot be unset.  With ``no_new_privs`` set, ``execve()``
+clone, and execve.  It can only be cleared when creating a new user namespace,
+as described below.  With ``no_new_privs`` set, ``execve()``
 promises not to grant the privilege to do anything that could not have
 been done without the execve call.  For example, the setuid and setgid
 bits will no longer change the uid or gid; file capabilities will not
@@ -32,6 +33,41 @@ execve.
 To set ``no_new_privs``, use::
 
     prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+
+The only way to clear ``no_new_privs`` is in conjunction with creating a
+new user namespace.  In core Linux, the only privileges that can be gained
+on exec are relative to the user namespace of the task doing the exec, and
+creating a new user namespace already grants full capabilities in that
+namespace.  To clear it, pass ``CLONE_CLEAR_NNP | CLONE_NEWUSER`` to
+``clone3()`` or ``unshare()``.  (``clone3()`` clear it in the child, not
+the caller.)  ``CLONE_CLEAR_NNP`` is accepted even if the caller did not
+have ``no_new_privs`` already set.
+
+A task that is running under seccomp and uses the tsync mechanism may still
+use ``CLONE_CLEAR_NNP | CLONE_NEWUSER``: the result will be an entire
+user namespace that is subject to the seccomp filter.  In fact, this is the
+recommended way for an unprivileged program to create a seccomp-filtered
+namespace.  (None of this prevents a non-filtered task from using ``setns``
+to enter the namespace later.)
+
+Legacy ``clone()`` cannot accept ``CLONE_CLEAR_NNP`` it overlaps the
+exit-signal field.
+
+LSMs that have their own internal concepts of privilege gain on exec have
+special handling -- without special handling, it would be possible for a
+program to set ``no_new_privs``, install a malicious seccomp filter, then
+use ``CLONE_CLEAR_NNP`` to cancel ``no_new_privs`` and exec a program that
+triggers an LSM privilege gain.  While the result would be confined to the
+new user namespace and thus have no core DAC privileges beyond that was
+available prior to installing the seccomp filter, it could still take
+actions that LSM policy would not allow the original task to perform.
+
+In the kernel tree, the affected LSMs are AppArmor and SELinux.  AppArmor
+only allows ``CLONE_CLEAR_NNP`` by an unconfined caller.  SELinux checks the
+``process2:clear_nnp`` permission from the caller's domain to itself, for
+example:
+
+    allow container_runtime_t self:process2 clear_nnp;
 
 Be careful, though: LSMs might also not tighten constraints on exec
 in ``no_new_privs`` mode.  (This means that setting up a general-purpose

@@ -1047,6 +1047,30 @@ static int apparmor_task_kill(struct task_struct *target, struct kernel_siginfo 
 	return error;
 }
 
+static int apparmor_clear_nnp(void)
+{
+	struct aa_label *label;
+	bool needput;
+	int error;
+
+	/*
+	 * Clearing NNP while creating a new userns can, in principle, allow
+	 * the caller to subsequently call exec and change to a more privileged
+	 * label.
+	 *
+	 * The degree to which this could be problematic depends on the policy.
+	 * For now, be conservative.  If there ends up being a need for a confined
+	 * label (e.g. a container manager that is confined) to use CLONE_CLEAR_NNP,
+	 * a more flexible rule could be devised.
+	 */
+
+	label = __begin_current_label_crit_section(&needput);
+	error = unconfined(label) ? 0 : -EACCES;
+	__end_current_label_crit_section(label, needput);
+
+	return error;
+}
+
 static int apparmor_userns_create(const struct cred *cred)
 {
 	struct aa_label *label;
@@ -1852,6 +1876,7 @@ static struct security_hook_list apparmor_hooks[] __ro_after_init = {
 	LSM_HOOK_INIT(task_setrlimit, apparmor_task_setrlimit),
 	LSM_HOOK_INIT(task_kill, apparmor_task_kill),
 	LSM_HOOK_INIT(userns_create, apparmor_userns_create),
+	LSM_HOOK_INIT(clear_nnp, apparmor_clear_nnp),
 
 #ifdef CONFIG_AUDIT
 	LSM_HOOK_INIT(audit_rule_init, aa_audit_rule_init),

@@ -45,6 +45,7 @@
  * cloning flags intersect with CSIGNAL so can be used with unshare and clone3
  * syscalls only:
  */
+#define CLONE_CLEAR_NNP	0x00000040	/* Clear no_new_privs (requires CLONE_NEWUSER) */
 #define CLONE_NEWTIME	0x00000080	/* New time namespace */
 
 /*

@@ -3358,6 +3358,21 @@ int security_create_user_ns(const struct cred *cred)
 }
 
 /**
+ * security_clear_nnp() - Check permission to clear no_new_privs
+ *
+ * This is called when current tries to use clone3() or unshare() with
+ * CLONE_CLEAR_NNP | CLONE_NEWUSER.  (security_create_userns will also be called.)
+ * Check whether current may use CLONE_CLEAR_NNP with clone3() or unshare().
+ * Called before creating the new user namespace or clearing no_new_privs.
+ *
+ * Return: Returns 0 if permission is granted, otherwise < 0 error code.
+ */
+int security_clear_nnp(void)
+{
+	return call_int_hook(clear_nnp);
+}
+
+/**
  * security_ipc_permission() - Check if sysv ipc access is allowed
  * @ipcp: ipc permission structure
  * @flag: requested permissions

@@ -2010,6 +2010,19 @@ static bool need_futex_hash_allocate_default(u64 clone_flags)
 	return clone_flags & CLONE_VM;
 }
 
+static int check_clear_nnp(u64 flags)
+{
+
+	if (!(flags & CLONE_CLEAR_NNP))
+		return 0;
+
+	/* CLONE_CLEAR_NNP requires CLONE_NEWUSER and must not be combined with CLONE_NNP. */
+	if ((flags & (CLONE_NNP | CLONE_NEWUSER)) != CLONE_NEWUSER)
+		return -EINVAL;
+
+	return security_clear_nnp();
+}
+
 /*
  * This creates a new process as a copy of the old one,
  * but does not actually start it yet.
@@ -2130,6 +2143,10 @@ __latent_entropy struct task_struct *copy_process(
 		    !ns_capable(current_user_ns(), CAP_SYS_ADMIN))
 			return ERR_PTR(-EPERM);
 	}
+
+	retval = check_clear_nnp(clone_flags);
+	if (retval)
+		return ERR_PTR(retval);
 
 	/*
 	 * Force any signals received before this point to be delivered
@@ -2529,6 +2546,10 @@ __latent_entropy struct task_struct *copy_process(
 
 	if (clone_flags & CLONE_NNP)
 		task_set_no_new_privs(p);
+
+	/* Must be after copy_seccomp(): copy_seccomp() can set no_new_privs. */
+	if (clone_flags & CLONE_CLEAR_NNP)
+		task_clear_no_new_privs(p);
 
 	init_task_pid_links(p);
 	if (likely(p->pid)) {
@@ -3043,7 +3064,8 @@ static bool clone3_args_valid(struct kernel_clone_args *kargs)
 	 * - make the CLONE_DETACHED bit reusable for clone3
 	 * - make the CSIGNAL bits reusable for clone3
 	 */
-	if (kargs->flags & (CLONE_DETACHED | (CSIGNAL & (~CLONE_NEWTIME))))
+	if (kargs->flags & (CLONE_DETACHED |
+			    (CSIGNAL & ~(CLONE_NEWTIME | CLONE_CLEAR_NNP))))
 		return false;
 
 	if ((kargs->flags & (CLONE_SIGHAND | CLONE_CLEAR_SIGHAND)) ==
@@ -3188,8 +3210,10 @@ static int check_unshare_flags(unsigned long unshare_flags)
 {
 	if (unshare_flags & ~(CLONE_THREAD|CLONE_FS|CLONE_SIGHAND|
 				CLONE_VM|CLONE_FILES|CLONE_SYSVSEM|
-				CLONE_NS_ALL | UNSHARE_EMPTY_MNTNS))
+				CLONE_NS_ALL | UNSHARE_EMPTY_MNTNS |
+				CLONE_CLEAR_NNP))
 		return -EINVAL;
+
 	/*
 	 * Not implemented, but pretend it works if there is nothing
 	 * to unshare.  Note that unsharing the address space or the
@@ -3209,7 +3233,7 @@ static int check_unshare_flags(unsigned long unshare_flags)
 			return -EINVAL;
 	}
 
-	return 0;
+	return check_clear_nnp(unshare_flags);
 }
 
 /*
@@ -3299,6 +3323,7 @@ int ksys_unshare(unsigned long unshare_flags)
 	err = check_unshare_flags(unshare_flags);
 	if (err)
 		goto bad_unshare_out;
+
 	/*
 	 * CLONE_NEWIPC must also detach from the undolist: after switching
 	 * to a new ipc namespace, the semaphore arrays from the old
@@ -3358,6 +3383,9 @@ int ksys_unshare(unsigned long unshare_flags)
 			/* Install the new user namespace */
 			commit_creds(new_cred);
 			new_cred = NULL;
+
+			if (unshare_flags & CLONE_CLEAR_NNP)
+				task_clear_no_new_privs(current);
 		}
 	}
 

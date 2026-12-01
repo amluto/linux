@@ -3,6 +3,9 @@ CFLAGS += -g -std=gnu99 $(KHDR_INCLUDES)
 LDLIBS += -lcap
 
 TEST_GEN_PROGS := clone3 clone3_clear_sighand clone3_set_tid \
-	clone3_cap_checkpoint_restore
+	clone3_cap_checkpoint_restore clone3_clear_nnp
 
 include ../lib.mk
+
+$(OUTPUT)/clone3_clear_nnp: CFLAGS += -pthread
+$(OUTPUT)/clone3_clear_nnp: LDLIBS += -pthread

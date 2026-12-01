@@ -4731,6 +4731,13 @@ static void selinux_task_to_inode(struct task_struct *p,
 	spin_unlock(&isec->lock);
 }
 
+static int selinux_clear_nnp(void)
+{
+	u32 sid = current_sid();
+
+	return avc_has_perm(sid, sid, SECCLASS_PROCESS2, PROCESS2__CLEAR_NNP, NULL);
+}
+
 static int selinux_userns_create(const struct cred *cred)
 {
 	u32 sid = current_sid();
@@ -7782,6 +7789,7 @@ static struct security_hook_list selinux_hooks[] __ro_after_init = {
 	LSM_HOOK_INIT(task_kill, selinux_task_kill),
 	LSM_HOOK_INIT(task_to_inode, selinux_task_to_inode),
 	LSM_HOOK_INIT(userns_create, selinux_userns_create),
+	LSM_HOOK_INIT(clear_nnp, selinux_clear_nnp),
 
 	LSM_HOOK_INIT(ipc_permission, selinux_ipc_permission),
 	LSM_HOOK_INIT(ipc_getlsmprop, selinux_ipc_getlsmprop),
