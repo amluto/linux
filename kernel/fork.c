@@ -2110,12 +2110,23 @@ __latent_entropy struct task_struct *copy_process(
 		if (clone_flags & CLONE_THREAD)
 			return ERR_PTR(-EINVAL);
 		/*
-		 * Without CLONE_NNP the child could escalate privileges
-		 * after being spawned, so require CAP_SYS_ADMIN.
+		 * Without CLONE_NNP or CLONE_NEWUSER the child could escalate
+		 * privileges after being spawned, and the parent should not be able to
+		 * SIGKILL a more privileged child, so require CAP_SYS_ADMIN.
+		 *
 		 * With CLONE_NNP the child can't gain new privileges,
 		 * so allow unprivileged usage.
+		 *
+		 * With CLONE_NEWUSER set, however, the SIGKILL would target a
+		 * task that is in a namespace that is controlled by the parent, which
+		 * should pose no particular risk.  Note that it's possible for a
+		 * task to SIGKILL a privilege-escalated descendent by creating a userns,
+		 * thus acquiring CAP_SYS_ADMIN, and then using CLONE_PIDFD_AUTOKILL.
+		 * Similarly, a task could create a userns and a pidns, run the
+		 * descendent as pid != 1 in the pidns, and then kill pid1, which would
+		 * send SIGKILL to the descendent regardless of privilege.
 		 */
-		if (!(clone_flags & CLONE_NNP) &&
+		if (!(clone_flags & (CLONE_NNP | CLONE_NEWUSER)) &&
 		    !ns_capable(current_user_ns(), CAP_SYS_ADMIN))
 			return ERR_PTR(-EPERM);
 	}
